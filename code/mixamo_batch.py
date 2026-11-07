@@ -78,7 +78,9 @@ class Client(object):
     def json_of(self, method, path, **kw):
         r = self._req(method, path, **kw)
         if r.status_code == 401:
-            raise SystemExit("\n!! 401：token 失效或未提供。已中止，避免把剩下全部记成失败。")
+            raise SystemExit("\n!! 401：token 失效。已中止。\n"
+                             "   重新登录 mixamo.com 取新 token，用同一条命令重跑即可；\n"
+                             "   已下好的文件会跳过（存在且 >20KB 视为完成）。")
         if r.status_code != 200 and r.status_code != 202:
             raise RuntimeError("HTTP %d: %s" % (r.status_code, r.text[:200]))
         return r.json()
@@ -148,9 +150,9 @@ def export_body(plan, char_id, motion_name, gh):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--plan", default="../data/download_plan.json")
-    ap.add_argument("--out", default="../data/mixamo_raw/_anims")
-    ap.add_argument("--manifest", default="../data/download_manifest.jsonl")
+    ap.add_argument("--plan", default="../data/download_plan_min.json")
+    ap.add_argument("--out", default="../data/download_mixamo")
+    ap.add_argument("--manifest", default="../data/download_min_manifest.jsonl")
     ap.add_argument("--limit", type=int, default=0, help="本次最多跑 N 个组合（0=全部）")
     ap.add_argument("--delay", type=float, default=1.0, help="每个组合之间的间隔秒数")
     ap.add_argument("--dry-run", action="store_true")
@@ -162,11 +164,31 @@ def main():
     total = len(chars) * len(motions)
     os.makedirs(args.out, exist_ok=True)
 
+    # 命名模板：新 plan 带 naming（含 motion_id8），老 plan 只是说明文字就退回旧命名
+    template = plan.get("naming") or ""
+    if not isinstance(template, str):
+        template = ""
+
+    def fname(c, m):
+        m8 = m.get("m8") or m["id"][:8]
+        if "{char}" in template or "{motion}" in template:
+            return template.format(char=safe(c["name"]), motion=safe(m["name"]),
+                                   motion_id8=m8)
+        if "%s" in template:
+            return template % (safe(c["name"]), safe(m["name"]))
+        # 认不出来的（例如老 plan 里写的是 "<Char>__<Motion>.fbx"）→ 旧命名
+        return "%s__%s.fbx" % (safe(c["name"]), safe(m["name"]))
+
     todo = []
     for c in chars:
         for m in motions:
-            name = "%s__%s.fbx" % (safe(c["name"]), safe(m["name"]))
-            todo.append((c, m, os.path.join(args.out, name)))
+            todo.append((c, m, os.path.join(args.out, fname(c, m))))
+
+    # 重名兜底：没有 motion_id8 时同名动作会落到同一个路径，静默互相覆盖
+    uniq = len({p for _, _, p in todo})
+    if uniq != total:
+        raise SystemExit("文件名有重复：这个 plan 的 naming 缺 motion_id8，"
+                         "%d 个组合只落成 %d 个文件" % (total, uniq))
 
     done = sum(1 for _, _, p in todo if os.path.exists(p) and os.path.getsize(p) > 20 * 1024)
     log("计划 %d 个组合（%d 角色 × %d 动作）" % (total, len(chars), len(motions)))
@@ -175,7 +197,8 @@ def main():
     if args.dry_run:
         for i, (c, m, p) in enumerate(todo[:20], 1):
             mark = "skip" if os.path.exists(p) else "    "
-            log("  %3d %s %-22s × %s" % (i, mark, c["name"][:22], m["name"]))
+            log("  %3d %s %-20s × %-26s -> %s"
+                % (i, mark, c["name"][:20], m["name"][:26], os.path.basename(p)))
         if total > 20:
             log("  ... 共 %d 个" % total)
         est = (total - done) * 9 / 60.0
@@ -184,7 +207,9 @@ def main():
 
     token = os.environ.get("MIXAMO_TOKEN", "").strip()
     if not token:
-        raise SystemExit("缺少 MIXAMO_TOKEN 环境变量")
+        raise SystemExit("缺少 MIXAMO_TOKEN 环境变量。\n"
+                         "  PowerShell: $env:MIXAMO_TOKEN=\"eyJ...\"\n"
+                         "  Bash:       export MIXAMO_TOKEN=eyJ...")
 
     cli = Client(token, args.proxy or None)
 
@@ -228,6 +253,7 @@ def main():
             manifest.write(json.dumps({
                 "char": c["name"], "char_id": c["id"],
                 "motion": m["name"], "motion_id": m["id"], "group": m.get("group"),
+                "motion_id8": (m.get("m8") or m["id"][:8]),
                 "file": os.path.basename(path), "bytes": n,
                 "seconds": round(el, 1), "status": "ok",
             }, ensure_ascii=False) + "\n")

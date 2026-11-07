@@ -28,7 +28,6 @@ BASE_JOINT_NAMES = [
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SRC_DATA_DIR = os.path.join(PROJECT_DIR, "data", "download_mixamo")
-# SRC_DATA_DIR = r"D:\Research\Animation\data\mixamo_raw\_anims"
 OUT_DATA_DIR = os.path.join(PROJECT_DIR, "data", "mixamo_joints3d")
 MIN_NR_FRAMES = 64
 
@@ -103,11 +102,14 @@ def main():
     joints_dict_root = os.path.join(OUT_DATA_DIR, "jointsDict")
     ensure_dir(joints_dict_root)
 
-    files = sorted(
-        name for name in os.listdir(SRC_DATA_DIR) if name.lower().endswith(".fbx")
-    )
+    fbx_files = {
+        os.path.splitext(name)[0]: name
+        for name in os.listdir(SRC_DATA_DIR)
+        if name.lower().endswith(".fbx")
+    }
+    files = sorted(fbx_files)
     for j, name in enumerate(files, start=1):
-        path = os.path.join(SRC_DATA_DIR, name)
+        path = os.path.join(SRC_DATA_DIR, fbx_files[name])
         save_dir = os.path.join(joints_dict_root, name)
         if os.path.exists(save_dir):
             print("[{}/{}] skip existing json dir {}".format(j, len(files), save_dir))

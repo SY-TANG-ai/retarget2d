@@ -6,6 +6,10 @@ data/mixamo_joints3d/joints3d_npy/
 data/mixamo_joints3d/jointsDict/
 data/motion/
 data/download_plan.json
+data/download_plan_min.json
+data/download_min_manifest.jsonl
+data/meanpose_with_view.npy
+data/stdpose_with_view.npy
 
 train_log/log/
 train_log/*/log/
