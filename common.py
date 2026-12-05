@@ -9,10 +9,12 @@ PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 class Config:
     name = None
+    model_structure = 'cnn'
     device = None
 
     # data paths
     data_dir = os.path.join(PROJECT_DIR, 'data', 'motion')
+    split_path = os.path.join(PROJECT_DIR, 'data', 'motion_split.json')
     meanpose_path = None
     stdpose_path = None
 
@@ -56,19 +58,25 @@ class Config:
     num_workers = 0
     lr = 1e-3
 
-    save_frequency = 50
+    save_frequency = 2
     val_frequency = 100
     visualize_frequency = 500
 
     def initialize(self, args):
-        self.name = args.name if hasattr(args, 'name') else 'full'
+        self.name = getattr(args, 'name', 'full')
+        self.model_structure = getattr(args, 'model_structure', 'cnn')
         self.use_triplet = not args.disable_triplet if hasattr(args, 'disable_triplet') else None
         self.use_footvel_loss = args.use_footvel_loss if hasattr(args, 'use_footvel_loss') else None
+        self.run_id = getattr(args, 'run_id', None)
 
         os.environ["CUDA_VISIBLE_DEVICES"] = str(args.gpu_ids)
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
 
-        self.exp_dir = os.path.join(self.save_dir, 'exp_' + self.name)
+        self.exp_dir = os.path.join(
+            self.save_dir, 'exp_' + self.name, self.model_structure
+        )
+        if self.run_id:
+            self.exp_dir = os.path.join(self.exp_dir, self.run_id)
         self.log_dir = os.path.join(self.exp_dir, 'log/')
         self.model_dir = os.path.join(self.exp_dir, 'model/')
         utils.ensure_dirs([self.log_dir, self.model_dir])

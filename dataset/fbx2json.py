@@ -1,5 +1,5 @@
 # based on dataset/fbx2joints3d.py
-import bpy
+# import bpy
 import json
 import os
 import time
@@ -163,7 +163,7 @@ def json2npy():
             continue
 
         motion = np.stack(motion, axis=2)
-        stem = os.path.splitext(name)[0]
+        stem = name.rsplit(".", 1)[0] if name.lower().endswith(".fbx") else name
         save_path = os.path.join(npy_dir, "{}.npy".format(stem))
         if os.path.exists(save_path):
             print("skip existing npy {}".format(save_path))

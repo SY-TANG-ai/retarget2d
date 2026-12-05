@@ -1,12 +1,10 @@
 from functional.motion import trans_motion3d, normalize_motion, get_local3d
 import os
+import json
 from torch.utils.data import Dataset
 import torch
 import glob
 import numpy as np
-
-
-FLAT_TEST_CHARACTERS = ['Ty', 'Sporty_Granny', 'X_Bot', 'Y_Bot']
 
 
 def _is_flat_layout(data_dir):
@@ -28,21 +26,18 @@ def _scan_flat_layout(data_dir):
     return entries
 
 
-def _split_flat_characters(character_names, phase):
-    character_names = sorted(character_names)
-    test_names = [name for name in FLAT_TEST_CHARACTERS if name in character_names]
-    if not test_names or len(test_names) >= len(character_names):
-        nr_test = max(1, len(character_names) // 4)
-        test_names = character_names[-nr_test:]
-    train_names = [name for name in character_names if name not in test_names]
-    return train_names if phase == 'train' else test_names
+def _load_split(path):
+    if not path or not os.path.exists(path):
+        return None
+    with open(path, encoding='utf-8') as handle:
+        return json.load(handle)
 
 
 class _MixamoDatasetBase(Dataset):
     def __init__(self, phase, config):
         super(_MixamoDatasetBase, self).__init__()
 
-        assert phase in ['train', 'test']
+        assert phase in ['train', 'val', 'test']
         self.data_root = config.data_dir
         self.phase = phase
         self.unit = config.unit
@@ -51,14 +46,28 @@ class _MixamoDatasetBase(Dataset):
         self.stdpose_path = config.stdpose_path
         self.flat_layout = _is_flat_layout(config.data_dir)
         self.flat_entries = None
+        self.split = _load_split(getattr(config, 'split_path', None))
 
         if self.flat_layout:
             self.flat_entries = _scan_flat_layout(config.data_dir)
             all_chars = sorted({char for char, _ in self.flat_entries.keys()})
-            self.character_names = _split_flat_characters(all_chars, phase)
+            if self.split:
+                self.character_names = [
+                    char for char in self.split['characters'][phase] if char in all_chars
+                ]
+                allowed_motions = set(self.split['actions'][phase])
+            else:
+                self.character_names = all_chars
+                allowed_motions = None
             motion_sets = []
             for char in self.character_names:
-                motion_sets.append({motion for c, motion in self.flat_entries.keys() if c == char})
+                motions = {motion for c, motion in self.flat_entries.keys() if c == char}
+                if allowed_motions is not None:
+                    motions = {
+                        motion for motion in motions
+                        if motion.split('/', 1)[0] in allowed_motions
+                    }
+                motion_sets.append(motions)
             common_motions = set.intersection(*motion_sets) if motion_sets else set()
             self.motion_names = sorted(common_motions)
         else:
@@ -185,8 +194,16 @@ def get_meanpose(config):
 def gen_meanpose(config):
     if _is_flat_layout(config.data_dir):
         entries = _scan_flat_layout(config.data_dir)
-        train_chars = _split_flat_characters({char for char, _ in entries.keys()}, 'train')
-        all_paths = [path for (char, _), path in entries.items() if char in train_chars]
+        split = _load_split(getattr(config, 'split_path', None))
+        if split:
+            train_chars = set(split['characters']['train'])
+            train_actions = set(split['actions']['train'])
+            all_paths = [
+                path for (char, action), path in entries.items()
+                if char in train_chars and action.split('/', 1)[0] in train_actions
+            ]
+        else:
+            all_paths = list(entries.values())
     else:
         all_paths = glob.glob(os.path.join(config.data_dir, 'train', '*/*/motions/*.npy'))
     all_joints = []

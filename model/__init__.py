@@ -5,6 +5,13 @@ import torch.nn.functional as F
 
 def get_autoencoder(config):
     assert config.name is not None
+    if config.model_structure != 'cnn':
+        raise ValueError(
+            "Unsupported model structure: {}. Available structures: cnn".format(
+                config.model_structure
+            )
+        )
+
     if config.name == 'skeleton':
         return AutoEncoder2x(config.mot_en_channels, config.body_en_channels, config.de_channels,
                              global_pool=F.max_pool1d, convpool=nn.MaxPool1d, compress=False)
