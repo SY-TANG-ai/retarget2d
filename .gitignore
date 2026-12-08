@@ -15,3 +15,4 @@ data/stdpose_with_view.npy
 train_log/log/
 train_log/*/log/
 train_log/exp_full/model/
+.workbuddy/
